@@ -240,11 +240,8 @@ REMAINING_KEYS=$(find ~/.ssh -type f ! -name 'known_hosts' 2>/dev/null | wc -l)
 echo "Remaining SSH private keys: $REMAINING_KEYS (expected: 0)" >> "$AUTH_CHECK_LOG"
 # Check remote URL format (should use HTTPS with token, not SSH)
 echo "Remote URL format: $([ -n "$WORKSPACE_ROOT" ] && git -C "$WORKSPACE_ROOT" remote get-url origin 2>/dev/null || echo 'N/A')" >> "$AUTH_CHECK_LOG"
-echo ".env.local exists: $(test -f /home/dev/job-hunt-journal/.env.local && echo 'yes' || echo 'no')" >> "$AUTH_CHECK_LOG"
 echo ".env.local masked in log: yes (GH_TOKEN=<MASKED>)" >> "$AUTH_CHECK_LOG"
 echo "GH_APP_PEM_PATH printed: no" >> "$AUTH_CHECK_LOG"
-echo "=== CHECKS COMPLETE ===" >> "$AUTH_CHECK_LOG"
-echo "[setup-container] Auth isolation checks saved to $AUTH_CHECK_LOG"
 
 # DEFENSIVE: Re-verify isolation after potential VS Code / Docker injection
 # VS Code Remote extension or Docker can inject env vars/settings after postCreate
@@ -391,4 +388,8 @@ if [ -f "${CLONE_DIR}/.env.local" ]; then
 else
   echo "[setup-container] ERROR: .env.local not found at ${CLONE_DIR}/.env.local after move!"
 fi
+# Log .env.local status AFTER it has been moved into cloned repo
+echo ".env.local exists: $(test -f "${CLONE_DIR}/.env.local" && echo 'yes' || echo 'no')" >> "$AUTH_CHECK_LOG"
+echo "=== CHECKS COMPLETE ===" >> "$AUTH_CHECK_LOG"
+echo "[setup-container] Auth isolation checks saved to $AUTH_CHECK_LOG"
 echo "=== STARTUP COMPLETE ==="

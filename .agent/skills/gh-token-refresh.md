@@ -8,7 +8,7 @@ Agent-invokable skill: `/gh-token-refresh` (callable by agent independently; NOT
 
 Retry policy (agent must enforce): If invocation fails (exit code != 0), count attempts. After 3 consecutive failures, STOP retrying — assume endpoint server is down or ALLOWED_GH_REPOS missing. There is no automatic retry mechanism built into this skill; the agent controls the retry logic.
 
-This skill calls `.devcontainer/scripts/fetch-gh-token.sh` (workspace bind-mounted at `/workspaces/job-hunt-journal/.devcontainer/scripts/fetch-gh-token.sh`; also copied to `/home/dev/scripts/` by Dockerfile). The agent can invoke it independently when a git remote operation (fetch, push, clone) fails due to expired or missing authentication.
+This skill calls `.devcontainer/scripts/fetch-gh-token.sh` (workspace bind-mounted at `/workspaces/job-hunt-journal/.devcontainer/scripts/fetch-gh-token.sh`. The agent can invoke it independently when a git remote operation (fetch, push, clone) fails due to expired or missing authentication.
 
 Usage: `/gh-token-refresh`
 
