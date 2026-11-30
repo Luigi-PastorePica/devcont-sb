@@ -1,4 +1,4 @@
-# Devcontainer — job-hunt-journal
+# Devcontainer — devcont-sb
 
 This devcontainer runs **Claude Code** with **limited permissions** as a
 non-root `dev` user. The container reaches a **host-side Claude Code Router (CCR)**
@@ -57,7 +57,7 @@ The host runs a token endpoint (`host-token-endpoint/token_endpoint.py`) that is
 ```bash
 export GH_APP_PEM_PATH_CC="/path/to/private-key.pem"  # App private key
 export GH_APP_ID_CC="123456"                          # App ID (numeric) or Client ID (Iv...)
-export ALLOWED_GH_REPOS="job-hunt-journal,test-agent" # Comma-separated allowed repos
+export ALLOWED_GH_REPOS="devcont-sb,test-agent" # Comma-separated allowed repos
 ```
 
 **Permissions required on the App:**

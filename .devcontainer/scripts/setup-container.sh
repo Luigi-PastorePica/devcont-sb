@@ -221,6 +221,58 @@ echo "  GIT_CONFIG_NOSYSTEM: ${GIT_CONFIG_NOSYSTEM:-unset}"
 echo "  GIT_CONFIG_GLOBAL: ${GIT_CONFIG_GLOBAL:-unset}"
 echo "[setup-container] Git credential isolation complete (token-only mode)"
 
+# ---------------------------------------------------------------------------
+# Git commit identity — who authors commits vs who is credited as co-author.
+# Mode "user" (default): commits authored as the user; agent gets Co-Authored-By.
+# Mode "agent": agent is the commit author; no user co-contributor trailer.
+# The mode file is the single source of truth read by git-commit-identity.sh at
+# commit time, so the agent's behavior is deterministic across sessions.
+# Override via GIT_COMMIT_* env vars (set in devcontainer.json containerEnv
+# or Dockerfile ENV) at container creation time.
+#
+# Identity values are resolved dynamically: env var > git config > system user
+# > generic placeholder. Nothing about Luigi or Claude Code is hardcoded here.
+# ---------------------------------------------------------------------------
+if [ -z "${GIT_COMMIT_AUTHOR_NAME:-}" ]; then
+  GIT_COMMIT_AUTHOR_NAME="$(env -u GIT_CONFIG_GLOBAL -u GIT_CONFIG_NOSYSTEM -u GIT_CONFIG_SYSTEM git config --get user.name 2>/dev/null || whoami 2>/dev/null || echo 'user')"
+  export GIT_COMMIT_AUTHOR_NAME
+fi
+if [ -z "${GIT_COMMIT_AUTHOR_EMAIL:-}" ]; then
+  GIT_COMMIT_AUTHOR_EMAIL="$(env -u GIT_CONFIG_GLOBAL -u GIT_CONFIG_NOSYSTEM -u GIT_CONFIG_SYSTEM git config --get user.email 2>/dev/null || echo "${GIT_COMMIT_AUTHOR_NAME}@localhost")"
+  export GIT_COMMIT_AUTHOR_EMAIL
+fi
+# Agent identity is intentionally generic (Codex, OpenRouter, or any agent).
+: "${GIT_COMMIT_AGENT_NAME:=Agent}"
+: "${GIT_COMMIT_AGENT_EMAIL:=agent@localhost}"
+: "${GIT_COMMIT_MODE:=user}"
+export GIT_COMMIT_AGENT_NAME GIT_COMMIT_AGENT_EMAIL GIT_COMMIT_MODE
+
+# Use the resolved values for local references
+AUTHOR_NAME="$GIT_COMMIT_AUTHOR_NAME"
+AUTHOR_EMAIL="$GIT_COMMIT_AUTHOR_EMAIL"
+AGENT_NAME="$GIT_COMMIT_AGENT_NAME"
+AGENT_EMAIL="$GIT_COMMIT_AGENT_EMAIL"
+COMMIT_MODE="$GIT_COMMIT_MODE"
+
+# Write the user's identity as the git commit author (global config inside container)
+git config --global user.name "$AUTHOR_NAME" 2>/dev/null || true
+git config --global user.email "$AUTHOR_EMAIL" 2>/dev/null || true
+
+# Persist the agent identity + mode for agents to read at commit time
+cat > "$DEV_HOME/.git-commit-identity" <<IDENTITY_EOF
+GIT_COMMIT_AUTHOR_NAME=$AUTHOR_NAME
+GIT_COMMIT_AUTHOR_EMAIL=$AUTHOR_EMAIL
+GIT_COMMIT_AGENT_NAME=$AGENT_NAME
+GIT_COMMIT_AGENT_EMAIL=$AGENT_EMAIL
+GIT_COMMIT_MODE=$COMMIT_MODE
+IDENTITY_EOF
+chmod 600 "$DEV_HOME/.git-commit-identity"
+
+# Ensure the commit-identity helper is executable inside the container
+chmod +x "$DEV_HOME/scripts/git-commit-identity.sh" 2>/dev/null || true
+
+echo "[setup-container] Git commit identity: mode=$COMMIT_MODE author=$AUTHOR_NAME <$AUTHOR_EMAIL> agent=$AGENT_NAME <$AGENT_EMAIL>"
+
 # AUTHENTICATION CHECKS: Save isolation verification to log
 AUTH_CHECK_LOG="/tmp/auth-isolation-check.log"
 echo "=== AUTH ISOLATION CHECKS $(date -Iseconds) ===" > "$AUTH_CHECK_LOG"
@@ -270,6 +322,15 @@ git config --global credential.helper "/home/dev/.git-credential-token" 2>/dev/n
 BASH_EOF
 
 echo "[setup-container] Persistent isolation hook added to /home/dev/.bashrc"
+
+# Load git commit identity into every new shell so agents and interactive
+# sessions see the current mode (user-as-author default, agent as co-author).
+cat >> /home/dev/.bashrc << 'IDENTITY_EOF'
+# Git commit identity: user-as-author default, agent as Co-Authored-By
+if [ -f "$HOME/.git-commit-identity" ]; then
+  . "$HOME/.git-commit-identity"
+fi
+IDENTITY_EOF
 
 if [ -f "$HOME/.gh-token.tmp" ]; then
   GH_TOKEN="$(cat "$HOME/.gh-token.tmp" 2>/dev/null || true)"
