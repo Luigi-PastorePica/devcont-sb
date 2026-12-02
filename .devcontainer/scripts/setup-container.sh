@@ -56,19 +56,38 @@ jq '
   | .env.ANTHROPIC_DEFAULT_HAIKU_MODEL = "openrouter/google/gemma-4-31b-it:free"
 ' "$CONTAINER_SETTINGS" > "$TMP_SETTINGS" && mv "$TMP_SETTINGS" "$CONTAINER_SETTINGS"
 
-echo "[setup-container] Writing container-side apiKeyHelper..."
+echo "[setup-container] Copying CCR profile token from host mount..."
+mkdir -p "$DEV_HOME/.claude/bin"
+# Copy only the CCR profile token (WIF token) for Claude Code authentication
+# Mounted at /home/dev/.claude-code-router-token (single file, not entire directory)
+if [ -f "/home/dev/.claude-code-router-token" ]; then
+  cp "/home/dev/.claude-code-router-token" "$DEV_HOME/.claude/bin/ccr-claude-code-wif-token-default-claude-code"
+  echo "[setup-container] Copied CCR profile token from host."
+else
+  echo "[setup-container] WARNING: CCR profile token not found at /home/dev/.claude-code-router-token"
+fi
+
+echo "[setup-container] Writing container-side apiKeyHelper for Claude Code (gateway mode)..."
 cat > "$DEV_HOME/.claude/bin/ccr-claude-code-api-key-default-claude-code" <<'HELPER'
 #!/usr/bin/env bash
+# CCR apiKeyHelper for Claude Code (gateway mode)
+# Outputs the CCR profile token for authentication.
+# Claude Code makes direct HTTP requests to ANTHROPIC_BASE_URL with this token.
 set -euo pipefail
+
 export CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY='1'
 unset CLAUDE_CODE_USE_BEDROCK CLAUDE_CODE_USE_VERTEX CLAUDE_CODE_USE_FOUNDRY
 unset CLAUDE_CODE_USE_GATEWAY CLAUDE_CODE_USE_MANTLE
 unset CLAUDE_CODE_USE_ANTHROPIC_AWS CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD
 unset ANTHROPIC_AUTH_TOKEN ANTHROPIC_API_KEY
+
+# Gateway endpoint - Claude Code will POST directly to this URL
 export ANTHROPIC_API_BASE_URL='http://host.docker.internal:3456'
 export ANTHROPIC_BASE_URL='http://host.docker.internal:3456'
 export CLAUDE_AGENT_API_BASE_URL='http://host.docker.internal:3456'
 export CLAUDE_CONFIG_DIR='/home/dev/.claude'
+
+# Model configuration (CCR gateway handles routing)
 export ANTHROPIC_MODEL='openrouter/nvidia/nemotron-3.5-super-vl:free'
 export CCR_CLAUDE_CODE_MODEL='openrouter/nvidia/nemotron-3.5-super-vl:free'
 export CODEXL_CLAUDE_CODE_MODEL='openrouter/nvidia/nemotron-3.5-super-vl:free'
@@ -76,34 +95,38 @@ export ANTHROPIC_DEFAULT_FABLE_MODEL='openrouter/thinkingmachines/inkling:free[1
 export ANTHROPIC_DEFAULT_OPUS_MODEL='openrouter/thinkingmachines/inkling:free[1m]'
 export ANTHROPIC_DEFAULT_SONNET_MODEL='openrouter/nvidia/nemotron-3.5-super-vl:free'
 export ANTHROPIC_DEFAULT_HAIKU_MODEL='openrouter/google/gemma-4-31b-it:free'
-export NO_PROXY='127.0.0.1,localhost,::1'
-export no_proxy='127.0.0.1,localhost,::1'
+
+# Proxy bypass for local gateway
+export NO_PROXY='127.0.0.1,localhost,::1,host.docker.internal'
+export no_proxy='127.0.0.1,localhost,::1,host.docker.internal'
+
 export CLAUDE_CODE_DISABLE_UNKNOWN_MODEL_WINDOW_ENFORCEMENT='1'
 export GH_REPO='"'"'"${GH_REPO:-unknown-repo}"'"'"'
+
+# CCR profile settings
 : "${CCR_PROFILE_SURFACE:=auto}"
 export CCR_PROFILE_SURFACE
-if [ "$CCR_PROFILE_SURFACE" = "app" ]; then
-  export CCR_BOT_GATEWAY_ENABLED='false'
-  export CODEXL_BOT_GATEWAY_ENABLED='false'
-else
-  export CCR_BOT_GATEWAY_ENABLED='false'
-  export CODEXL_BOT_GATEWAY_ENABLED='false'
-fi
-export CCR_CLAUDE_CODE_WRAPPER=1
-export CCR_REAL_CLAUDE_CODE_BIN='claude'
-export CODEXL_CLAUDE_CODE_BIN='claude'
+export CCR_BOT_GATEWAY_ENABLED='false'
+export CODEXL_BOT_GATEWAY_ENABLED='false'
+
+# Remote sync (for CCR profile management)
 if [ -z "${CCR_REMOTE_SYNC_ENABLED:-}" ]; then CCR_REMOTE_SYNC_ENABLED=1; fi
 if [ -z "${CCR_REMOTE_SYNC_ENDPOINT:-}" ]; then CCR_REMOTE_SYNC_ENDPOINT='http://host.docker.internal:3456/__ccr/remote'; fi
+if [ -z "${CCR_REMOTE_SYNC_API_KEY_FILE:-}" ]; then CCR_REMOTE_SYNC_API_KEY_FILE='/home/dev/.claude/bin/ccr-claude-code-wif-token-default-claude-code'; fi
 if [ -z "${CCR_REMOTE_SYNC_PROFILE_ID:-}" ]; then CCR_REMOTE_SYNC_PROFILE_ID='default-claude-code'; fi
 if [ -z "${CCR_REMOTE_SYNC_PROFILE_NAME:-}" ]; then CCR_REMOTE_SYNC_PROFILE_NAME='Claude Code'; fi
-export CCR_REMOTE_SYNC_ENABLED CCR_REMOTE_SYNC_ENDPOINT CCR_REMOTE_SYNC_PROFILE_ID CCR_REMOTE_SYNC_PROFILE_NAME
-if [ -n "${CCR_NODE_BIN:-}" ]; then
-  exec "$CCR_NODE_BIN" '/home/dev/.claude/bin/ccr-codex-cli-middleware.js' "$@"
+export CCR_REMOTE_SYNC_ENABLED CCR_REMOTE_SYNC_ENDPOINT CCR_REMOTE_SYNC_API_KEY_FILE CCR_REMOTE_SYNC_PROFILE_ID CCR_REMOTE_SYNC_PROFILE_NAME
+
+# Output the CCR profile token (WIF token) for authentication
+TOKEN_FILE="/home/dev/.claude/bin/ccr-claude-code-wif-token-default-claude-code"
+if [ -f "$TOKEN_FILE" ]; then
+  cat "$TOKEN_FILE"
+else
+  echo "ERROR: CCR profile token not found" >&2
+  exit 1
 fi
-if command -v node >/dev/null 2>&1; then
-  exec node '/home/dev/.claude/bin/ccr-codex-cli-middleware.js' "$@"
-fi
-ELECTRON_RUN_AS_NODE=1 exec '/home/dev/.nvm/versions/node/current/bin/node' '/home/dev/.claude/bin/ccr-codex-cli-middleware.js' "$@"
+
+exit 0
 HELPER
 chmod 0755 "$DEV_HOME/.claude/bin/ccr-claude-code-api-key-default-claude-code"
 
