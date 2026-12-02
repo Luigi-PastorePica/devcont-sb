@@ -28,18 +28,13 @@ RUN mkdir -p "$NVM_DIR" \
     && curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.3/install.sh | bash \
     && . "$NVM_DIR/nvm.sh" && nvm install 22 && nvm alias default 22 && nvm use default
 
-ENV DEFAULT_OWNER=Luigi-PastorePica
 ENV GH_REPO=devcont-sb
 ENV PROJECT_NAME=devcont-sb
 
 # Git commit identity — who authors commits vs who is credited as co-author.
-# Default: user is the commit author; agent is added as Co-Authored-By.
-# Override via devcontainer.json containerEnv at container creation time.
-ENV GIT_COMMIT_AUTHOR_NAME=""
-ENV GIT_COMMIT_AUTHOR_EMAIL=""
-ENV GIT_COMMIT_AGENT_NAME="Claude Code"
-ENV GIT_COMMIT_AGENT_EMAIL="claude-code@users.noreply.github.com"
-ENV GIT_COMMIT_MODE="user"
+# Values are fetched dynamically at container setup via the GH API and stored
+# in $HOME/.git-commit-identity (inside the container, outside the project).
+# No user name or email is hardcoded here.
 
 # Copy scripts into image (isolated, read-only by design — mounted read-only previously)
 COPY scripts /home/dev/scripts

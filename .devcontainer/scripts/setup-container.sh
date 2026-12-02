@@ -117,7 +117,10 @@ echo "[setup-container] Isolating git from host credentials..."
 # 1. Disable all credential helpers at every level
 git config --global --unset credential.helper 2>/dev/null || true
 git config --system --unset credential.helper 2>/dev/null || true
-git config --local --unset credential.helper 2>/dev/null || true
+# --local only works inside a git repo
+if git rev-parse --git-dir >/dev/null 2>&1; then
+  git config --local --unset credential.helper 2>/dev/null || true
+fi
 # Explicitly set empty helper to override any system config
 git config --global credential.helper "" 2>/dev/null || true
 git config --system credential.helper "" 2>/dev/null || true
@@ -230,17 +233,37 @@ echo "[setup-container] Git credential isolation complete (token-only mode)"
 # Override via GIT_COMMIT_* env vars (set in devcontainer.json containerEnv
 # or Dockerfile ENV) at container creation time.
 #
-# Identity values are resolved dynamically: env var > git config > system user
-# > generic placeholder. Nothing about Luigi or Claude Code is hardcoded here.
+# Identity values are resolved dynamically: env var > repo git config > generic placeholder.
+# Reads user.name/email from the REPOSITORY'S .git/config (mounted at /workspaces/host-repo)
+# No host global gitconfig is mounted — minimizes host exposure.
+# Nothing about Luigi or Claude Code is hardcoded here.
 # ---------------------------------------------------------------------------
+REPO_GIT_CONFIG="/workspaces/host-repo/.git/config"
 if [ -z "${GIT_COMMIT_AUTHOR_NAME:-}" ]; then
-  GIT_COMMIT_AUTHOR_NAME="$(env -u GIT_CONFIG_GLOBAL -u GIT_CONFIG_NOSYSTEM -u GIT_CONFIG_SYSTEM git config --get user.name 2>/dev/null || whoami 2>/dev/null || echo 'user')"
+  if [ -f "$REPO_GIT_CONFIG" ]; then
+    GIT_COMMIT_AUTHOR_NAME="$(git -C /workspaces/host-repo config --get user.name 2>/dev/null || echo 'user')"
+  else
+    GIT_COMMIT_AUTHOR_NAME="user"
+  fi
   export GIT_COMMIT_AUTHOR_NAME
+  # If we got the name from repo git config, mark source as GIT_CONFIG
+  if [ -f "$REPO_GIT_CONFIG" ] && [ -n "$(git -C /workspaces/host-repo config --get user.name 2>/dev/null)" ]; then
+    export GIT_COMMIT_IDENTITY_SOURCE="GIT_CONFIG"
+  elif [ -z "${GIT_COMMIT_IDENTITY_SOURCE:-}" ]; then
+    export GIT_COMMIT_IDENTITY_SOURCE="PLACEHOLDER"
+  fi
 fi
 if [ -z "${GIT_COMMIT_AUTHOR_EMAIL:-}" ]; then
-  GIT_COMMIT_AUTHOR_EMAIL="$(env -u GIT_CONFIG_GLOBAL -u GIT_CONFIG_NOSYSTEM -u GIT_CONFIG_SYSTEM git config --get user.email 2>/dev/null || echo "${GIT_COMMIT_AUTHOR_NAME}@localhost")"
+  if [ -f "$REPO_GIT_CONFIG" ]; then
+    GIT_COMMIT_AUTHOR_EMAIL="$(git -C /workspaces/host-repo config --get user.email 2>/dev/null || echo "${GIT_COMMIT_AUTHOR_NAME}@users.noreply.github.com")"
+  else
+    GIT_COMMIT_AUTHOR_EMAIL="${GIT_COMMIT_AUTHOR_NAME}@users.noreply.github.com"
+  fi
   export GIT_COMMIT_AUTHOR_EMAIL
 fi
+# Ensure identity source is set
+: "${GIT_COMMIT_IDENTITY_SOURCE:=PLACEHOLDER}"
+export GIT_COMMIT_IDENTITY_SOURCE
 # Agent identity is intentionally generic (Codex, OpenRouter, or any agent).
 : "${GIT_COMMIT_AGENT_NAME:=Agent}"
 : "${GIT_COMMIT_AGENT_EMAIL:=agent@localhost}"
@@ -265,6 +288,7 @@ GIT_COMMIT_AUTHOR_EMAIL=$AUTHOR_EMAIL
 GIT_COMMIT_AGENT_NAME=$AGENT_NAME
 GIT_COMMIT_AGENT_EMAIL=$AGENT_EMAIL
 GIT_COMMIT_MODE=$COMMIT_MODE
+GIT_COMMIT_IDENTITY_SOURCE=$GIT_COMMIT_IDENTITY_SOURCE
 IDENTITY_EOF
 chmod 600 "$DEV_HOME/.git-commit-identity"
 
@@ -279,7 +303,12 @@ echo "=== AUTH ISOLATION CHECKS $(date -Iseconds) ===" > "$AUTH_CHECK_LOG"
 echo "Git credential isolation verification (token-only mode)" >> "$AUTH_CHECK_LOG"
 echo "credential.helper (global): $(git config --global --get credential.helper || echo 'none')" >> "$AUTH_CHECK_LOG"
 echo "credential.helper (system): $(git config --system --get credential.helper || echo 'none')" >> "$AUTH_CHECK_LOG"
-echo "credential.helper (local): $(git config --local --get credential.helper || echo 'none')" >> "$AUTH_CHECK_LOG"
+# --local only works inside a git repo; check if we're in one
+if git rev-parse --git-dir >/dev/null 2>&1; then
+  echo "credential.helper (local): $(git config --local --get credential.helper || echo 'none')" >> "$AUTH_CHECK_LOG"
+else
+  echo "credential.helper (local): N/A (not in git repo yet)" >> "$AUTH_CHECK_LOG"
+fi
 echo "SSH_AUTH_SOCK: ${SSH_AUTH_SOCK:-unset}" >> "$AUTH_CHECK_LOG"
 echo "SSH_AGENT_PID: ${SSH_AGENT_PID:-unset}" >> "$AUTH_CHECK_LOG"
 echo "GIT_CONFIG_NOSYSTEM: ${GIT_CONFIG_NOSYSTEM:-unset}" >> "$AUTH_CHECK_LOG"
@@ -309,8 +338,10 @@ echo "[setup-container] Re-asserted isolation after postCreate (for any VS Code/
 
 # PERSISTENT DEFENSE: Write isolation to .bashrc so every new terminal session re-isolates
 # VS Code may open new terminals; this ensures isolation survives session restarts
-cat >> /home/dev/.bashrc << 'BASH_EOF'
-# Auto-isolation hook: re-assert token-only auth on every new terminal/session
+# Use a marker to ensure idempotency - only append once
+if ! grep -q "DEVCONTAINER_AUTO_ISOLATION_HOOK" /home/dev/.bashrc 2>/dev/null; then
+  cat >> /home/dev/.bashrc << 'BASH_EOF'
+# DEVCONTAINER_AUTO_ISOLATION_HOOK - Auto-isolation hook: re-assert token-only auth on every new terminal/session
 # Defends against VS Code injecting host credentials after initial setup
 export GIT_CONFIG_NOSYSTEM=1
 export GIT_CONFIG_GLOBAL=""
@@ -320,17 +351,45 @@ unset SSH_AGENT_PID 2>/dev/null || true
 git config --global --unset credential.helper 2>/dev/null || true
 git config --global credential.helper "/home/dev/.git-credential-token" 2>/dev/null || true
 BASH_EOF
-
-echo "[setup-container] Persistent isolation hook added to /home/dev/.bashrc"
+  echo "[setup-container] Persistent isolation hook added to /home/dev/.bashrc"
+else
+  echo "[setup-container] Persistent isolation hook already present in /home/dev/.bashrc"
+fi
 
 # Load git commit identity into every new shell so agents and interactive
 # sessions see the current mode (user-as-author default, agent as co-author).
-cat >> /home/dev/.bashrc << 'IDENTITY_EOF'
-# Git commit identity: user-as-author default, agent as Co-Authored-By
+# Use a marker to ensure idempotency - only append once
+if ! grep -q "DEVCONTAINER_IDENTITY_HOOK" /home/dev/.bashrc 2>/dev/null; then
+  cat >> /home/dev/.bashrc << 'IDENTITY_EOF'
+# DEVCONTAINER_IDENTITY_HOOK - Git commit identity: user-as-author default, agent as Co-Authored-By
 if [ -f "$HOME/.git-commit-identity" ]; then
   . "$HOME/.git-commit-identity"
 fi
+
+# Alert if git commit identity is using a generic placeholder
+if [ -f "$HOME/.git-commit-identity" ]; then
+  if [ "${GIT_COMMIT_IDENTITY_SOURCE:-PLACEHOLDER}" = "PLACEHOLDER" ]; then
+    echo ""
+    echo "⚠️  Git commit identity is using a GENERIC PLACEHOLDER"
+    echo "   Your commits will be authored as: user <user@users.noreply.github.com>"
+    echo ""
+    echo "   To set your proper identity, run one of:"
+    echo "     1) Set git config in REPO: git -C /workspaces/host-repo config user.name \"Your Name\" && git -C /workspaces/host-repo config user.email \"you@example.com\""
+    echo "        Then re-run identity setup: bash ~/scripts/setup-container.sh"
+    echo "        (Repo .git/config is mounted read-only at /workspaces/host-repo)"
+    echo "     2) Or manually update: echo 'GIT_COMMIT_AUTHOR_NAME=Your Name' > ~/.git-commit-identity"
+    echo "        echo 'GIT_COMMIT_AUTHOR_EMAIL=you@example.com' >> ~/.git-commit-identity"
+    echo "        (then add the other 4 required lines - see file for format)"
+    echo ""
+    echo "   After either method, restart your shell or run: source ~/.git-commit-identity"
+    echo ""
+  fi
+fi
 IDENTITY_EOF
+  echo "[setup-container] Identity hook added to /home/dev/.bashrc"
+else
+  echo "[setup-container] Identity hook already present in /home/dev/.bashrc"
+fi
 
 if [ -f "$HOME/.gh-token.tmp" ]; then
   GH_TOKEN="$(cat "$HOME/.gh-token.tmp" 2>/dev/null || true)"
@@ -357,7 +416,19 @@ fi
 # Verify GH_TOKEN is set before clone
 if [ -n "${GH_TOKEN:-}" ]; then
   echo "[setup-container] GH_TOKEN confirmed available for clone"
+
+  # We only use installation tokens (ghs_...) from the host endpoint.
+  # Installation tokens cannot call /user — that requires a user-to-server token (OAuth).
+  # Since we don't use user tokens, we skip the GH API identity fetch entirely and
+  # rely on the repo's .git/config (already resolved above).
+  if [[ "$GH_TOKEN" == ghs_* ]]; then
+    echo "[setup-container] Installation token detected (ghs_*); using repo git config/placeholder identity (source: $GIT_COMMIT_IDENTITY_SOURCE)."
+  else
+    # Should not happen with our host endpoint, but handle gracefully
+    echo "[setup-container] Non-installation token detected; skipping /user fetch (not configured). Using repo git config/placeholder identity (source: $GIT_COMMIT_IDENTITY_SOURCE)."
+  fi
 else
+  export GIT_COMMIT_IDENTITY_SOURCE="PLACEHOLDER"
   echo "[setup-container] WARNING: GH_TOKEN is empty - clone may fail for private repo"
   echo "[setup-container] Checking fetch-gh-token.sh output in postcreate.log..."
   if [ -f "/tmp/postcreate.log" ]; then
@@ -378,8 +449,8 @@ if [ -n "$LOCAL_REMOTE" ]; then
     FULL_REPO="$DETECTED_FULL"
     # If FULL_REPO has no slash (just repo name), try to inject owner from git config
     if [ -z "$(echo "$FULL_REPO" | grep '/')" ]; then
-      # Try to get owner from git remote or default to DEFAULT_OWNER for this repo
-      OWNER="$(git -C "/workspaces/host-repo" config --get remote.origin.url 2>/dev/null | sed -E 's|.*github\.com[:/]([^/]+)/.*|\1|' || echo "${DEFAULT_OWNER}")"
+      # Try to get owner from git remote
+      OWNER="$(git -C "/workspaces/host-repo" config --get remote.origin.url 2>/dev/null | sed -E 's|.*github\.com[:/]([^/]+)/.*|\1|' || echo 'unknown-owner')"
       FULL_REPO="${OWNER}/${FULL_REPO}"
       echo "[setup-container] Injected owner: FULL_REPO=${FULL_REPO}"
     else
@@ -389,28 +460,37 @@ if [ -n "$LOCAL_REMOTE" ]; then
     echo "[setup-container] Detected full repo from git remote: $FULL_REPO"
   fi
 fi
-# Ensure OWNER is always set
-OWNER="${OWNER:-${DEFAULT_OWNER}}"
+# Ensure OWNER is always set (derive from FULL_REPO if not already)
+OWNER="${OWNER:-${FULL_REPO%%/*}}"
 echo "[setup-container] Final OWNER=$OWNER, FULL_REPO=$FULL_REPO"
-echo "[setup-container] Cloning repo from remote for ephemeral session..."
-# Clone repo into workspace root directly (only if empty or no .git)
+
+# Use the host workspace mount at /workspaces/host-repo (read-only) instead of cloning from remote.
+# This is faster, requires no network/token, and gives us the exact repo state.
+echo "[setup-container] Copying repo from host mount (/workspaces/host-repo) to workspace..."
 mkdir -p "$WORKSPACE_ROOT"
 CLONE_DIR="$WORKSPACE_ROOT"
-# Check contents (excluding .env.local which we may have written earlier)
+# Check if already populated (excluding .env.local which we may have written earlier)
 CONTENTS=$(ls -A "$CLONE_DIR" 2>/dev/null | grep -v '^\.env\.local$' | tr -d '\n' || true)
 if [ -z "$CONTENTS" ] || [ ! -d "$CLONE_DIR/.git" ]; then
-  if [ -n "${GH_TOKEN:-}" ] && [ "$GH_REPO" != "unknown-repo" ]; then
-    echo "[setup-container] GH_TOKEN present; cloning from remote into ${CLONE_DIR}..."
-    # Clone into workspace root directly
-    # No pre-clean needed for ephemeral container
-    git clone -v "https://x-access-token:${GH_TOKEN:-}@github.com/${FULL_REPO}.git" "$CLONE_DIR" 2>&1 || { echo "[setup-container] ERROR: Remote clone failed (repo=${FULL_REPO}, GH_TOKEN=${GH_TOKEN:+set})"; }
+  if [ -d "/workspaces/host-repo/.git" ]; then
+    echo "[setup-container] Copying from /workspaces/host-repo to $CLONE_DIR..."
+    # Use cp to copy everything including .git (host mount is read-only, so no perms issues)
+    # Exclude .env.local if it exists in destination (we'll write our own)
+    cp -a /workspaces/host-repo/. "$CLONE_DIR/" 2>&1 || { echo "[setup-container] ERROR: Failed to copy from host mount"; }
+    # Remove .env.local if copied (we write our own with current token)
+    rm -f "$CLONE_DIR/.env.local" 2>/dev/null || true
   else
-    echo "[setup-container] No GH_TOKEN set; attempting unauthenticated clone..."
-    # No pre-clean needed for ephemeral container
-    git clone -v "https://github.com/${FULL_REPO}.git" "$CLONE_DIR" 2>&1 || { echo "[setup-container] ERROR: Unauthenticated clone failed (repo=${FULL_REPO})"; }
+    echo "[setup-container] WARNING: Host mount /workspaces/host-repo has no .git; falling back to remote clone..."
+    if [ -n "${GH_TOKEN:-}" ] && [ "$GH_REPO" != "unknown-repo" ]; then
+      echo "[setup-container] GH_TOKEN present; cloning from remote into ${CLONE_DIR}..."
+      git clone -v "https://x-access-token:${GH_TOKEN:-}@github.com/${FULL_REPO}.git" "$CLONE_DIR" 2>&1 || { echo "[setup-container] ERROR: Remote clone failed (repo=${FULL_REPO}, GH_TOKEN=${GH_TOKEN:+set})"; }
+    else
+      echo "[setup-container] No GH_TOKEN set; attempting unauthenticated clone..."
+      git clone -v "https://github.com/${FULL_REPO}.git" "$CLONE_DIR" 2>&1 || { echo "[setup-container] ERROR: Unauthenticated clone failed (repo=${FULL_REPO})"; }
+    fi
   fi
 else
-  echo "[setup-container] ${CLONE_DIR} already exists; skipping clone."
+  echo "[setup-container] ${CLONE_DIR} already exists; skipping copy/clone."
 fi
 echo "=== CONTAINER STARTUP SUMMARY ==="
 echo "Repo (GH_REPO): ${GH_REPO:-unknown-repo}"
@@ -425,30 +505,22 @@ else
   echo "Repo files present: no (.git missing at ${CLONE_DIR})"
 fi
 echo "Artifacts directory: /home/dev/artifacts (exists: $(test -d /home/dev/artifacts && echo yes || echo no))"
-# Write .env.local at parent level first, then move into cloned repo
-echo "[setup-container] Writing .env.local with OWNER=$OWNER, GH_REPO=$GH_REPO, GH_TOKEN=${GH_TOKEN:+set}"
-# Always write GH_REPO and OWNER, only write GH_TOKEN if available
-echo "GH_REPO=${GH_REPO}" > "/home/dev/.env.local"
-echo "OWNER=${OWNER}" >> "/home/dev/.env.local"
+# Write .env.local directly to clone directory (idempotent - overwrites if exists)
+ENV_LOCAL="${CLONE_DIR}/.env.local"
+echo "[setup-container] Writing .env.local to $ENV_LOCAL with OWNER=$OWNER, GH_REPO=$GH_REPO, GH_TOKEN=${GH_TOKEN:+set}"
+echo "GH_REPO=${GH_REPO}" > "$ENV_LOCAL"
+echo "OWNER=${OWNER}" >> "$ENV_LOCAL"
 if [ -n "${GH_TOKEN:-}" ]; then
-  echo "GH_TOKEN=${GH_TOKEN}" >> "/home/dev/.env.local"
+  echo "GH_TOKEN=${GH_TOKEN}" >> "$ENV_LOCAL"
   echo "[setup-container] GH_TOKEN written to .env.local"
 else
-  echo "# GH_TOKEN not available (fetch-gh-token.sh failed or host endpoint unreachable)" >> "/home/dev/.env.local"
+  echo "# GH_TOKEN not available (fetch-gh-token.sh failed or host endpoint unreachable)" >> "$ENV_LOCAL"
   echo "[setup-container] No GH_TOKEN - wrote placeholder to .env.local"
 fi
-# Verify .env.local content before moving
+# Verify .env.local content
 echo "[setup-container] .env.local content (token masked):"
-cat "/home/dev/.env.local" | sed 's/GH_TOKEN=.*/[env.local] GH_TOKEN=<MASKED>/; s/^/[env.local] /'
-# Move into workspace (cloned repo) after clone completes
-mv "/home/dev/.env.local" "${CLONE_DIR}/.env.local"
-echo "[setup-container] .env.local moved to ${CLONE_DIR}/.env.local"
-# Verify it's in the cloned repo
-if [ -f "${CLONE_DIR}/.env.local" ]; then
-  echo "[setup-container] Verified .env.local at ${CLONE_DIR}/.env.local"
-else
-  echo "[setup-container] ERROR: .env.local not found at ${CLONE_DIR}/.env.local after move!"
-fi
+cat "$ENV_LOCAL" | sed 's/GH_TOKEN=.*/[env.local] GH_TOKEN=<MASKED>/; s/^/[env.local] /'
+echo "[setup-container] .env.local verified at $ENV_LOCAL"
 # Log .env.local status AFTER it has been moved into cloned repo
 echo ".env.local exists: $(test -f "${CLONE_DIR}/.env.local" && echo 'yes' || echo 'no')" >> "$AUTH_CHECK_LOG"
 echo "=== CHECKS COMPLETE ===" >> "$AUTH_CHECK_LOG"

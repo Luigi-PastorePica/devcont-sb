@@ -23,21 +23,20 @@ IDENTITY_FILE="$HOME/.git-commit-identity"
 
 # Resolve identity without hardcoding specific names or emails.
 # Precedence: env var (from Dockerfile/devcontainer.json) > persisted file
-#             > git config > system user > generic placeholder.
+#             > git config > generic placeholder.
 # Env vars are set by setup-container.sh from containerEnv/Dockerfile ENV and can
 # be overridden at container creation time without touching these scripts.
 #
-# Note: setup-container.sh exports GIT_CONFIG_GLOBAL="" and GIT_CONFIG_NOSYSTEM=1
-# for credential isolation, so we temporarily unset those when reading git config
-# so the lookup isn't silently blocked. (The host's ~/.gitconfig is not mounted
-# inside the container, so this read often finds nothing — env vars are the
-# reliable source of the user's identity.)
+# Identity is primarily loaded from persisted file (~/.git-commit-identity)
+# written by setup-container.sh, which reads from REPO's .git/config at
+# /workspaces/host-repo (mounted read-only). This fallback only runs if the
+# identity file doesn't exist (e.g., manual invocation without setup-container.sh).
 if [ -z "${GIT_COMMIT_AUTHOR_NAME:-}" ]; then
-  GIT_COMMIT_AUTHOR_NAME="$(env -u GIT_CONFIG_GLOBAL -u GIT_CONFIG_NOSYSTEM -u GIT_CONFIG_SYSTEM git config --get user.name 2>/dev/null || whoami 2>/dev/null || echo 'user')"
+  GIT_COMMIT_AUTHOR_NAME="$(git -C /workspaces/host-repo config --get user.name 2>/dev/null || echo 'user')"
   export GIT_COMMIT_AUTHOR_NAME
 fi
 if [ -z "${GIT_COMMIT_AUTHOR_EMAIL:-}" ]; then
-  GIT_COMMIT_AUTHOR_EMAIL="$(env -u GIT_CONFIG_GLOBAL -u GIT_CONFIG_NOSYSTEM -u GIT_CONFIG_SYSTEM git config --get user.email 2>/dev/null || echo "${GIT_COMMIT_AUTHOR_NAME}@localhost")"
+  GIT_COMMIT_AUTHOR_EMAIL="$(git -C /workspaces/host-repo config --get user.email 2>/dev/null || echo "${GIT_COMMIT_AUTHOR_NAME}@users.noreply.github.com")"
   export GIT_COMMIT_AUTHOR_EMAIL
 fi
 

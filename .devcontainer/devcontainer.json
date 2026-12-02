@@ -44,16 +44,11 @@
     "ANTHROPIC_API_BASE_URL": "http://host.docker.internal:3456",
     "CLAUDE_AGENT_API_BASE_URL": "http://host.docker.internal:3456",
     "NO_PROXY": "127.0.0.1,localhost,::1",
-    "no_proxy": "127.0.0.1,localhost,::1",
-    "GIT_COMMIT_AUTHOR_NAME": "",
-    "GIT_COMMIT_AUTHOR_EMAIL": "",
-    "GIT_COMMIT_AGENT_NAME": "Claude Code",
-    "GIT_COMMIT_AGENT_EMAIL": "claude-code@users.noreply.github.com",
-    "GIT_COMMIT_MODE": "user"
+    "no_proxy": "127.0.0.1,localhost,::1"
   },
 
   "postCreateCommand": "bash /home/dev/scripts/fetch-gh-token.sh 9876 >> /tmp/postcreate.log 2>&1; echo '=== FETCH GH TOKEN COMPLETE ===' >> /tmp/postcreate.log 2>&1; bash /home/dev/scripts/setup-container.sh >> /tmp/postcreate.log 2>&1",
-  "postStartCommand": "bash -c 'echo \"Re-asserting isolation...\"; git config --global --unset credential.helper 2>/dev/null || true; git config --global credential.helper \"/home/dev/.git-credential-token\" 2>/dev/null || true; unset SSH_AUTH_SOCK 2>/dev/null || true; export GIT_CONFIG_NOSYSTEM=1; echo \"Post-start isolation complete.\"' >> /tmp/postcreate.log 2>&1",
+  "postStartCommand": "bash -c 'echo \"Re-asserting isolation...\"; git config --global --unset credential.helper 2>/dev/null || true; git config --global credential.helper \"/home/dev/.git-credential-token\" 2>/dev/null || true; unset SSH_AUTH_SOCK 2>/dev/null || true; export GIT_CONFIG_NOSYSTEM=1; echo \"Post-start isolation complete.\"' >> /tmp/postcreate.log 2>&1; bash /home/dev/scripts/fetch-gh-token.sh 9876 >> /tmp/postcreate.log 2>&1; [ -f \"$HOME/.git-commit-identity\" ] && . \"$HOME/.git-commit-identity\"",
 
   "workspaceFolder": "/home/dev/devcont-sb",
   "remoteEnv": {

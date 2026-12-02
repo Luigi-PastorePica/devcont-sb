@@ -25,7 +25,7 @@ export GH_REPO
 
 # Debug: show what GH_REPO we have
 echo "[fetch-gh-token] GH_REPO=$GH_REPO"
-echo "[fetch-gh-token] DEFAULT_OWNER=${DEFAULT_OWNER:-not set}"
+echo "[fetch-gh-token] DEFAULT_OWNER=${DEFAULT_OWNER:-not set (will derive from git remote)}"
 echo "[fetch-gh-token] WORKSPACE_DIR=$WORKSPACE_DIR"
 
 # Resolve full repo (owner/repo) from workspace .git remote
@@ -48,9 +48,9 @@ if [ -n "$FULL_REPO" ]; then
   GH_REPO="$FULL_REPO"
   echo "[fetch-gh-token] Detected full repo from git remote: $GH_REPO"
 elif [ -n "${GH_REPO:-}" ]; then
-  # GH_REPO may be just repo name; inject owner from git config or DEFAULT_OWNER
+  # GH_REPO may be just repo name; inject owner from git config
   if [ -z "$(echo "$GH_REPO" | grep '/')" ]; then
-    OWNER="$(git -C "$WORKSPACE_DIR" config --get remote.origin.url 2>/dev/null | sed -E 's|.*github\.com[:/]([^/]+)/.*|\1|' || echo "${DEFAULT_OWNER}")"
+    OWNER="$(git -C "$WORKSPACE_DIR" config --get remote.origin.url 2>/dev/null | sed -E 's|.*github\.com[:/]([^/]+)/.*|\1|' || echo 'unknown-owner')"
     GH_REPO="${OWNER}/${GH_REPO}"
     echo "[fetch-gh-token] Injected owner: GH_REPO=$GH_REPO"
   fi
@@ -62,6 +62,47 @@ REPO_FOR_ENDPOINT="${GH_REPO##*/}"
 TOKEN_FILE="$HOME/.gh-token.tmp"
 TOKEN_URL="http://host.docker.internal:${HOST_PORT}/token"
 CONTAINER_ID="${HOSTNAME:-unknown-container}"
+
+# ---------------------------------------------------------------------------
+# Token validation: if we already have a stored token, check whether it is
+# still valid by calling the GH API. If valid, reuse it and skip the host
+# endpoint. Tokens are short-lived, so this check runs at every container
+# start (postStartCommand) as well as at creation time.
+#
+# IMPORTANT: Host endpoint returns a GitHub App *installation token* (ghs_...),
+# which cannot call /user (that's for user-to-server tokens). Instead, validate
+# against /installation/repositories which works for installation tokens.
+# ---------------------------------------------------------------------------
+validate_stored_token() {
+  if [ ! -f "$TOKEN_FILE" ]; then
+    return 1
+  fi
+  local stored_token
+  stored_token="$(cat "$TOKEN_FILE" 2>/dev/null || true)"
+  if [ -z "$stored_token" ]; then
+    return 1
+  fi
+
+  echo "[fetch-gh-token] Validating stored token against https://api.github.com/installation/repositories ..."
+  local http_code
+  http_code="$(curl -s -o /dev/null -w "%{http_code}" --connect-timeout 5 --max-time 10 \
+    -H "Authorization: Bearer $stored_token" \
+    -H "Accept: application/vnd.github+json" \
+    https://api.github.com/installation/repositories 2>/dev/null || echo "000")"
+
+  if [ "$http_code" = "200" ]; then
+    export GH_TOKEN="$stored_token"
+    echo "[fetch-gh-token] Stored token is valid; reusing it (no new fetch)."
+    return 0
+  fi
+  echo "[fetch-gh-token] Stored token invalid (HTTP $http_code); will request a new one."
+  return 1
+}
+
+if validate_stored_token; then
+  echo "=== FETCH GH TOKEN COMPLETE (reused stored token) ==="
+  exit 0
+fi
 
 # Isolate git from host credentials for token fetch too
 export GIT_TERMINAL_PROMPT=0
@@ -108,7 +149,8 @@ if [ -n "$RESPONSE" ]; then
       echo "[fetch-gh-token] Token file verified at $TOKEN_FILE"
 
       # Write/update .env.local: handle both parent-level and workspace-level locations
-      OWNER="${DEFAULT_OWNER:-unknown-owner}"
+      # Derive OWNER from GH_REPO (format: owner/repo)
+      OWNER="${GH_REPO%%/*}"
       DEV_HOME="/home/dev"
       ENV_PARENT="${DEV_HOME}/.env.local"
       ENV_WORKSPACE="${DEV_HOME}/${GH_REPO}/.env.local"
