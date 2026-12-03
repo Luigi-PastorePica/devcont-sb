@@ -13,7 +13,9 @@ RUN apt-get update \
 # Use GID 1001 to avoid conflicts with host GID 1000; keep UID 1001 for consistency.
 RUN groupadd -r dev -g 1001 \
     && useradd -r -m -g dev -G sudo -u 1001 -s /bin/bash dev \
-    && echo "dev ALL=(ALL) NOPASSWD: /usr/bin/apt-get, /usr/bin/git, /usr/bin/npm, /usr/bin/node" > /etc/sudoers.d/dev \
+    # dev user must not have passwordless sudo (privilege escalation / host-change vector).
+    # Kept empty so no command can be run as root without a password.
+    && echo "dev ALL=(ALL) NOPASSWD: NONE" > /etc/sudoers.d/dev \
     && chmod 0440 /etc/sudoers.d/dev
 
 ENV CLAUDE_CODE_VERSION=latest

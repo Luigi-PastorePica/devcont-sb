@@ -13,7 +13,7 @@ notes.md
 # Devcontainer
 .devcontainer/.devcontainer
 
-# Token endpoint
+# Token endpoint — audit log is a local host artifact only; never tracked in git.
 host-token-endpoint/gh_token_audit.log
 host-token-endpoint/*.pid
 

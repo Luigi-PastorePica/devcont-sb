@@ -15,6 +15,13 @@
       "readonly": true
     },
     {
+      "source": "${localEnv:HOME}/.claude-code-router/bin/ccr-claude-code-wif-token-default-claude-code",
+      "target": "/home/dev/.claude-code-router-token",
+      "type": "bind",
+      "consistency": "consistent",
+      "readonly": true
+    },
+    {
       "source": "${localWorkspaceFolder}/.devcontainer/session-artifacts",
       "target": "/home/dev/artifacts",
       "type": "bind",
@@ -43,8 +50,8 @@
     "ANTHROPIC_BASE_URL": "http://host.docker.internal:3456",
     "ANTHROPIC_API_BASE_URL": "http://host.docker.internal:3456",
     "CLAUDE_AGENT_API_BASE_URL": "http://host.docker.internal:3456",
-    "NO_PROXY": "127.0.0.1,localhost,::1",
-    "no_proxy": "127.0.0.1,localhost,::1"
+    "NO_PROXY": "127.0.0.1,localhost,::1,host.docker.internal",
+    "no_proxy": "127.0.0.1,localhost,::1,host.docker.internal"
   },
 
   "postCreateCommand": "bash /home/dev/scripts/fetch-gh-token.sh 9876 >> /tmp/postcreate.log 2>&1; echo '=== FETCH GH TOKEN COMPLETE ===' >> /tmp/postcreate.log 2>&1; bash /home/dev/scripts/setup-container.sh >> /tmp/postcreate.log 2>&1",
