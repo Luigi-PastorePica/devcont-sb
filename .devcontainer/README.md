@@ -21,7 +21,6 @@ or log files are mounted into the container.
 - `devcontainer.json` — container config (host router URLs, read-only `.claude` mount, port forwarding, no router mount)
 - `Dockerfile` — image build (node, git, Claude Code, non-root user)
 - `setup-container.sh` — runs after creation; copies host `settings.json` as base, merges router config pointing to host endpoint
-- `setup-keys.sh` — adds keys to host router (optional; host manages keys independently)
 - `fetch-gh-token.sh` — optional script to fetch short-lived GH App installation tokens from host
 
 ## First use
