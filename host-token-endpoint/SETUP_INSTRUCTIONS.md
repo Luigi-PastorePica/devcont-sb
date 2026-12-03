@@ -13,34 +13,36 @@ The endpoint supports two GitHub App installation types:
 
 **To install at repo level:** You need admin access to the repo. Go to the repo's Settings → Integrations → GitHub Apps, or visit the App's public page (github.com/apps/your-app-name) and click "Install" → select the repo.
 
+**Note:** Both installation types are supported; the endpoint auto-detects the installation type and uses the appropriate GitHub API call.
+
 ## Step 1: Configure Allowed Repos
 
 Set environment variable:
 ```bash
 export ALLOWED_GH_REPOS="my-repo-name,my-other-repo-name"
 ```
-This restricts tokens to only those repos.
+This restricts tokens to only those repos. Use short repo names (without owner prefix), e.g., `devcont-sb,test-agent`. The endpoint matches against both full names (`owner/repo`) and short names.
 
 ## Step 2: Provide GH App Private Key
 
-Place the GH App private key PEM file securely:
+Place the GH App private key PEM file securely on the host:
 ```bash
-sudo mkdir -p /etc/gh-app
-sudo cp /path/to/gh-app-private-key.pem /etc/gh-app/private-key.pem
-sudo chmod 400 /etc/gh-app/private-key.pem
+sudo mkdir -p /etc/.gh-app
+sudo cp /path/to/gh-app-private-key.pem /etc/.gh-app/private-key.pem
+sudo chmod 400 /etc/.gh-app/private-key.pem
 ```
-Set environment variable:
+Set environment variable (note the `_CC` suffix):
 ```bash
-export GH_APP_PEM_PATH=/etc/gh-app/private-key.pem
+export GH_APP_PEM_PATH_CC="/etc/.gh-app/private-key.pem"
 ```
-The endpoint reads this file but never writes to it.
+The endpoint reads this file but never writes to it. The PEM file is **never mounted into the container**.
 
 ## Step 3: Set App ID / Client ID
 
 ```bash
-export GH_APP_ID="123456"  # Your GitHub App ID (numeric) or Client ID (alphanumeric)
+export GH_APP_ID_CC="123456"  # Your GitHub App ID (numeric) or Client ID (alphanumeric)
 ```
-The endpoint uses this as the JWT `iss` claim.
+The endpoint uses this as the JWT `iss` claim. Note the `_CC` suffix on the variable name.
 
 ## Step 4: Verify Rate Limit and Audit Logs
 
@@ -51,21 +53,33 @@ python3 host-token-endpoint/token_endpoint.py
 
 Or run once without exporting to shell:
 ```bash
-GH_APP_ID="..." GH_APP_PEM_PATH="..." ALLOWED_GH_REPOS="..." python3 host-token-endpoint/token_endpoint.py
+GH_APP_ID_CC="..." GH_APP_PEM_PATH_CC="..." ALLOWED_GH_REPOS="..." python3 host-token-endpoint/token_endpoint.py
 ```
 
-Check audit log:
+Check audit log (written next to the script):
 ```bash
-tail -f ~/gh_token_audit.log
+tail -f host-token-endpoint/gh_token_audit.log
 ```
 Test from container:
 ```bash
 bash .devcontainer/fetch-gh-token.sh 9876
 ```
 
+## Configuration Summary
+
+| Environment Variable | Required | Description |
+|---------------------|----------|-------------|
+| `GH_APP_PEM_PATH_CC` | Yes | Path to GitHub App private key PEM file on host |
+| `GH_APP_ID_CC` | Yes | GitHub App numeric ID or Client ID (alphanumeric) |
+| `ALLOWED_GH_REPOS` | Yes | Comma-separated list of allowed repo short names |
+| `TOKEN_ENDPOINT_PORT` | No | Port for token endpoint (default: 9876) |
+
 ## Security Notes
 
-- The PEM file (`chmod 400`) is never mounted into the container; the endpoint reads it from the host.
-- The endpoint only issues tokens for repos in `ALLOWED_GH_REPOS`.
-- Rate limit (300s per container/repo pair) prevents rapid token requests.
-- Auto-detects account-level vs repo-level installations; works with both.
+- The PEM file (`chmod 400`) is never mounted into the container; the endpoint reads it from the host filesystem only.
+- The endpoint only issues tokens for repos in `ALLOWED_GH_REPOS` (matches both `owner/repo` and short `repo` names).
+- Rate limit: 300 seconds (5 min) per container/repo pair — prevents rapid token requests.
+- Auto-detects account-level vs repo-level installations; uses the appropriate GitHub API.
+- Tokens are GitHub App **installation tokens** (`ghs_...`), valid ~1 hour, repo-scoped.
+- Installation tokens cannot call `/user` (requires user-to-server OAuth); the endpoint validates against `/installation/repositories`.
+- Audit log (`gh_token_audit.log`) is gitignored and remains a local host-side artifact.
