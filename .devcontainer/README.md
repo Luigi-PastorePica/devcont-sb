@@ -93,5 +93,3 @@ on the host.
 - The Docker socket is **not** mounted into the container.
 
 See [DECISIONS.md](../DECISIONS.md) for the design principles, architecture decisions, and security tradeoffs of this devcontainer setup.
-
-# Let's add a line here to see which version we are changing.
