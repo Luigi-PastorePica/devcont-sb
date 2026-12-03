@@ -13,7 +13,7 @@ The endpoint supports two GitHub App installation types:
 
 **To install at repo level:** You need admin access to the repo. Go to the repo's Settings → Integrations → GitHub Apps, or visit the App's public page (github.com/apps/your-app-name) and click "Install" → select the repo.
 
-**Note:** Both installation types are supported; the endpoint auto-detects the installation type and uses the appropriate GitHub API call.
+**Note:** Both installation types are supported. The endpoint attempts auto-detection by querying `/app/installations` and matching the requested repo against each installation's `repository` field. If a match is found, it uses that installation (repo-level); otherwise it falls back to the first installation in the list (assumed account-level). The same token API (`/app/installations/{id}/access_tokens`) works for both types. **Warning:** Only account-level installations have been tested; repo-level may need additional validation.
 
 ## Step 1: Configure Allowed Repos
 
@@ -79,7 +79,7 @@ bash .devcontainer/fetch-gh-token.sh 9876
 - The PEM file (`chmod 400`) is never mounted into the container; the endpoint reads it from the host filesystem only.
 - The endpoint only issues tokens for repos in `ALLOWED_GH_REPOS` (matches both `owner/repo` and short `repo` names).
 - Rate limit: 300 seconds (5 min) per container/repo pair — prevents rapid token requests.
-- Auto-detects account-level vs repo-level installations; uses the appropriate GitHub API.
+- Attempts auto-detection of installation type (repo-level match first, then falls back to first installation); same token API works for both. Only account-level tested; repo-level may need validation.
 - Tokens are GitHub App **installation tokens** (`ghs_...`), valid ~1 hour, repo-scoped.
 - Installation tokens cannot call `/user` (requires user-to-server OAuth); the endpoint validates against `/installation/repositories`.
 - Audit log (`gh_token_audit.log`) is gitignored and remains a local host-side artifact.
