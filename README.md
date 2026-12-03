@@ -9,6 +9,8 @@ Currently, this repo acts like a template. Eventually, I want it to become tool 
 ## What This Isn't
 Please note that this is not intended to be a foolproof security tool. In theory, a misaligned or malicious agent can still exploit vulnerabilities in the container runtime. Malware that makes its way into the container can also try to escape the sandbox. The objective is to protect your machine's files and integrity during regular agentic coding sessions.
 
+See [DECISIONS.md](DECISIONS.md) for the design principles, architecture decisions, and security tradeoffs of this devcontainer setup.
+
 ## Works With:
 These are the tools, platforms, and services I have tested for this sandbox configuration. Feel free to modify and try different configurations.
 

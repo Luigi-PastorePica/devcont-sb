@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Local development
+.env.local
+*.log
+*.pid
+next_steps.md
+notes.md
+
+# Devcontainer
+.devcontainer/.devcontainer
+
+# Token endpoint — audit log is a local host artifact only; never tracked in git.
+host-token-endpoint/gh_token_audit.log
+host-token-endpoint/*.pid
+
+# Session summary — local artifact, never tracked in git.
+SESSION_SUMMARY.md
+
+# OS
+.DS_Store
+._.DS_Store
+**/.DS_Store
+**/._.DS_Store
