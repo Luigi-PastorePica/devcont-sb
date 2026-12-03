@@ -17,6 +17,9 @@ notes.md
 host-token-endpoint/gh_token_audit.log
 host-token-endpoint/*.pid
 
+# Session summary — local artifact, never tracked in git.
+SESSION_SUMMARY.md
+
 # OS
 .DS_Store
 ._.DS_Store

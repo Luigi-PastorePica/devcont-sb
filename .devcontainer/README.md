@@ -23,7 +23,6 @@ or log files are mounted into the container.
 - `setup-container.sh` — runs after creation; copies host `settings.json` as base, merges router config pointing to host endpoint
 - `setup-keys.sh` — adds keys to host router (optional; host manages keys independently)
 - `fetch-gh-token.sh` — optional script to fetch short-lived GH App installation tokens from host
-- `SESSION_SUMMARY.md` — architecture decisions, tradeoffs, next steps
 
 ## First use
 
@@ -86,9 +85,8 @@ on the host.
 ## Limited permissions notes
 
 - The container runs as user `dev` (uid 1000), not root.
-- `sudo` is installed but the dev user has **no passwordless sudo** — only a
-  narrow set of maintenance commands (`apt-get`, `git`, `npm`, `node`) are
-  allowed via `/etc/sudoers.d/dev`.
+- `sudo` is installed but the dev user has **no passwordless sudo** — no command
+  can be run as root without a password.
 - Your host `~/.claude` is mounted **read-only** at `~/.claude-host`.
 - No `.claude-code-router` bind-mount: container cannot read or modify router
   keys, logs, or middleware files.
