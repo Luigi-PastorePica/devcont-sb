@@ -1,4 +1,4 @@
-# Design, Architecture & Security Decisions
+# Design, Architecture & Decision Log
 
 This document records the design principles, architecture decisions, and security tradeoffs for the devcont-sb devcontainer. It is the single source of truth referenced by the READMEs.
 
