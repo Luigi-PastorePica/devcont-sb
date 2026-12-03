@@ -92,4 +92,6 @@ on the host.
   keys, logs, or middleware files.
 - The Docker socket is **not** mounted into the container.
 
+See [SECURITY.md](../SECURITY.md) for the design principles, architecture decisions, and security tradeoffs of this devcontainer setup.
+
 # Let's add a line here to see which version we are changing.
